@@ -5092,10 +5092,15 @@
     setAttr('meta[property="og:title"]', 'content', fullTitle);
     setAttr('meta[property="og:description"]', 'content', desc);
     setAttr('meta[property="og:image"]', 'content', img);
-    setAttr('meta[property="og:url"]', 'content', baseSite + '/' + (location.hash && location.hash !== '#/' ? location.hash : ''));
     setAttr('meta[name="twitter:title"]', 'content', fullTitle);
     setAttr('meta[name="twitter:description"]', 'content', desc);
     setAttr('meta[name="twitter:image"]', 'content', img);
+    var canonicalPath = (!location.hash && location.pathname && location.pathname !== '/' && location.pathname !== '/index.html')
+      ? location.pathname.replace(/\/index\.html$/, '').replace(/\/?$/, '/')
+      : '/';
+    var canonicalUrl = opts.canonical || (baseSite + canonicalPath);
+    setAttr('link[rel="canonical"]', 'href', canonicalUrl);
+    setAttr('meta[property="og:url"]', 'content', canonicalUrl);
     var ld = document.getElementById('ld-dynamic');
     if (opts.schema) {
       if (!ld) {
@@ -5175,7 +5180,10 @@
   function renderRoute() {
     clean();
     lastHash = location.hash;
-    var raw = location.hash.replace(/^#/, '') || '/';
+    var pathRoute = (!location.hash && location.pathname && location.pathname !== '/' && location.pathname !== '/index.html')
+      ? location.pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '') || '/'
+      : '/';
+    var raw = location.hash ? (location.hash.replace(/^#/, '') || '/') : pathRoute;
     raw = raw.split('?')[0];
     var parts = raw.split('/').filter(Boolean).map(function (s) { try { return decodeURIComponent(s); } catch (e) { return s; } });
     var a = parts[0], b = parts[1], c = parts[2];
