@@ -957,15 +957,99 @@
     });
   }
 
-  /* ---------------------------------------------------------------- reveal */
+  /* ---------------------------------------------------------------- reveal + image handling */
+  var _revealObserver = null;
+  function getRevealObserver() {
+    if (_revealObserver || !('IntersectionObserver' in window)) return _revealObserver;
+    _revealObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) {
+          e.target.classList.add('is-in');
+          _revealObserver.unobserve(e.target);
+        }
+      });
+    }, { rootMargin: '150px 0px 150px 0px', threshold: 0.01 });
+    return _revealObserver;
+  }
+
+  function revealVisibleNow(scope) {
+    var els = $$('.reveal:not(.is-in)', scope || document);
+    var vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    for (var i = 0; i < els.length; i++) {
+      var r = els[i].getBoundingClientRect();
+      if (r.top < vh + 150 && r.bottom > -150) {
+        els[i].classList.add('is-in');
+        if (_revealObserver) _revealObserver.unobserve(els[i]);
+      }
+    }
+  }
+
   function initReveal(scope) {
-    var els = $$('.reveal', scope || document);
-    if (!('IntersectionObserver' in window)) { els.forEach(function (e) { e.classList.add('is-in'); }); return; }
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); } });
-    }, { rootMargin: '0px 0px -8% 0px', threshold: .04 });
-    els.forEach(function (e) { io.observe(e); });
-    after(function () { io.disconnect(); });
+    var els = $$('.reveal:not(.is-in):not([data-reveal-bound])', scope || document);
+    if (!els.length) {
+      bindImageHandlers(scope);
+      return;
+    }
+    if (!('IntersectionObserver' in window)) {
+      els.forEach(function (e) { e.classList.add('is-in'); });
+      bindImageHandlers(scope);
+      return;
+    }
+    var io = getRevealObserver();
+    var vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    els.forEach(function (e) {
+      e.dataset.revealBound = '1';
+      var r = e.getBoundingClientRect();
+      if (r.top < vh + 150 && r.bottom > -150) {
+        e.classList.add('is-in');
+      } else {
+        io.observe(e);
+      }
+    });
+    bindImageHandlers(scope);
+  }
+
+  window.addEventListener('scroll', function () { revealVisibleNow(app); }, { passive: true });
+  window.addEventListener('resize', function () { revealVisibleNow(app); }, { passive: true });
+
+  function bindImageHandlers(scope) {
+    $$('img:not([data-img-bound])', scope || document).forEach(function (img) {
+      img.dataset.imgBound = '1';
+      if (img.complete && img.naturalWidth > 0) {
+        img.classList.add('is-loaded');
+        return;
+      }
+      img.addEventListener('load', function () {
+        img.classList.add('is-loaded');
+        var wrap = img.closest('.p-media');
+        if (wrap) wrap.classList.remove('is-img-error');
+      });
+      img.addEventListener('error', function () {
+        var fb = img.getAttribute('data-fallback');
+        if (fb && !img.dataset.fbTried && img.getAttribute('src') !== fb) {
+          img.dataset.fbTried = '1';
+          img.src = fb;
+          return;
+        }
+        if (!img.dataset.retried) {
+          img.dataset.retried = '1';
+          var curSrc = img.getAttribute('src');
+          if (curSrc) {
+            setTimeout(function () {
+              if (!img.isConnected) return;
+              img.src = curSrc;
+            }, 350);
+            return;
+          }
+        }
+        var wrap = img.closest('.p-media');
+        if (wrap) wrap.classList.add('is-img-error');
+      });
+    });
+  }
+
+  function resolveProductImage(p) {
+    return (p.images && (p.images.wrap || p.images.black)) || p.img || '';
   }
 
   /* ---------------------------------------------------------------- cards */
@@ -980,10 +1064,15 @@
   function productCard(p, opts) {
     opts = opts || {};
     var saved = wish.indexOf(p.id) > -1;
-    return '<article class="p-card reveal" data-id="' + p.id + '">' +
+    var primarySrc = resolveProductImage(p);
+    var fallbackSrc = (p.img && p.img !== primarySrc) ? p.img : ((p.images && p.images.black && p.images.black !== primarySrc) ? p.images.black : '');
+    var loadAttrs = opts.eager
+      ? 'loading="eager" fetchpriority="high" decoding="async"'
+      : 'loading="lazy" decoding="async"';
+    return '<article class="p-card reveal' + (opts.eager ? ' is-in' : '') + '" data-id="' + p.id + '">' +
       '<div class="p-media-wrap">' +
         '<a class="p-media" href="#/products/' + p.handle + '" aria-label="' + esc(p.title) + '">' +
-          '<img src="' + ((p.images && (p.images.wrap || p.images.black)) || p.img) + '" alt="' + esc(p.title) + '" loading="lazy" decoding="async">' +
+          '<img src="' + esc(primarySrc) + '"' + (fallbackSrc ? ' data-fallback="' + esc(fallbackSrc) + '"' : '') + ' alt="' + esc(p.title) + '" ' + loadAttrs + '>' +
           (badges(p) ? '<span class="p-badges">' + badges(p) + '</span>' : '') +
         '</a>' +
         '<button class="p-wish' + (saved ? ' is-on' : '') + '" data-wish="' + p.id + '" aria-label="' + (saved ? 'Remove from' : 'Add to') + ' wishlist">' + I.heart + '</button>' +
@@ -1128,8 +1217,9 @@
     document.addEventListener('keydown', onEsc);
   }
 
-  function productGrid(list, cls) {
-    return '<div class="product-grid ' + (cls || '') + '">' + list.map(function (p) { return productCard(p); }).join('') + '</div>';
+  function productGrid(list, cls, eagerCount) {
+    var ec = eagerCount || 0;
+    return '<div class="product-grid ' + (cls || '') + '">' + list.map(function (p, i) { return productCard(p, { eager: i < ec }); }).join('') + '</div>';
   }
 
   /* ---------------------------------------------------------------- home */
@@ -1358,11 +1448,11 @@
 
     var showcaseSlides = showcase.map(function (p, i) {
       return '<div class="hg-art-slide' + (i === 0 ? ' is-on' : '') + '" data-motion="' + (i % 4) + '">' +
-        '<img src="' + p.img + '" alt="' + esc(p.title) + '"' + (i === 0 ? ' fetchpriority="high"' : ' loading="lazy"') + '></div>';
+        '<img src="' + p.img + '" alt="' + esc(p.title) + '"' + (i === 0 ? ' loading="eager" fetchpriority="high"' : ' loading="lazy" decoding="async"') + '></div>';
     }).join('');
     var cards = [tilePoolA[0], tilePoolB[0]].map(function (t, ti) {
       return '<a class="hg-tile" data-hero-tile="' + ti + '" href="' + t.to + '">' +
-        '<img src="' + t.img + '" alt="' + esc(t.t) + '" loading="lazy">' +
+        '<img src="' + t.img + '" alt="' + esc(t.t) + '" loading="eager" fetchpriority="high" decoding="async">' +
         '<span class="hg-tile-copy"><small>' + esc(t.sub) + '</small><b>' + esc(t.t) + I.arrow + '</b></span></a>';
     }).join('');
     var totalStr = String(showcase.length).padStart(2, '0');
@@ -1746,7 +1836,7 @@
         '<div><p class="eyebrow">' + esc(col.kind === 'room' ? 'Shop by room' : col.kind === 'edit' ? 'Curated edit' : 'Collection') + '</p>' +
           '<h1>' + esc(title) + '</h1><p>' + esc(col.blurb) + '</p>' +
           '<div class="collection-hero__meta"><span><b>' + base.length + '</b> artworks</span><span>Dispatch in <b>' + (handle === 'hand-finished-art' ? '10–15 days' : '5–7 days') + '</b></span><span>From <b>' + money(fromPrice()) + '</b></span></div></div>' +
-        '<div class="collection-hero__media"><img src="' + col.image + '" alt="' + esc(title) + '"></div>' +
+        '<div class="collection-hero__media"><img src="' + col.image + '" alt="' + esc(title) + '" loading="eager" fetchpriority="high"></div>' +
       '</header>' +
       (chips ? '<div class="chips">' + chips + '</div>' : '') +
       '<div class="collection-toolbar"><span class="count" id="colCount">' + base.length + ' artworks</span>' +
@@ -1791,8 +1881,11 @@
     function more() {
       if (loading || rendered >= list.length) return;
       loading = true;
+      var isInitial = rendered === 0;
       var slice = list.slice(rendered, rendered + step);
-      grid.insertAdjacentHTML('beforeend', slice.map(function (p) { return productCard(p); }).join(''));
+      grid.insertAdjacentHTML('beforeend', slice.map(function (p, i) {
+        return productCard(p, { eager: isInitial && i < 4 });
+      }).join(''));
       rendered += slice.length;
       initReveal(grid);
       if (rendered < list.length) {
@@ -1811,20 +1904,42 @@
       if (rect.top < window.innerHeight + 700) more();
     }
 
-    more();
     sortList();
-    // initial render already happened before sorting; reset and redraw once sorted
-    grid.innerHTML = ''; rendered = 0; more();
+    more();
     countEl.textContent = list.length + ' artworks';
 
     var sel = document.getElementById('sortSel');
     sel.onchange = function () {
       sort = this.value;
       sortList();
-      grid.innerHTML = ''; rendered = 0;
-      sentinel.innerHTML = '<span>Scroll for more</span>';
-      more();
+      var existing = Object.create(null);
+      $$('.p-card[data-id]', grid).forEach(function (card) {
+        existing[card.getAttribute('data-id')] = card;
+      });
+      var targetCount = Math.max(rendered, Math.min(step, list.length));
+      var frag = document.createDocumentFragment();
+      var hasNew = false;
+      for (var i = 0; i < targetCount; i++) {
+        var prod = list[i];
+        var cachedCard = existing[String(prod.id)];
+        if (cachedCard) {
+          cachedCard.classList.add('is-in');
+          frag.appendChild(cachedCard);
+        } else {
+          var tmp = document.createElement('div');
+          tmp.innerHTML = productCard(prod, { eager: i < 4 });
+          if (tmp.firstElementChild) frag.appendChild(tmp.firstElementChild);
+          hasNew = true;
+        }
+      }
+      grid.innerHTML = '';
+      grid.appendChild(frag);
+      rendered = targetCount;
+      if (hasNew) initReveal(grid);
+      else bindImageHandlers(grid);
+      sentinel.innerHTML = rendered < list.length ? '<span class="spinner"></span>' : '<span>You have seen all ' + list.length + ' pieces</span>';
       countEl.textContent = list.length + ' artworks';
+      syncWishButtons();
     };
 
     var io = null;
@@ -2794,7 +2909,7 @@
       : (list.length ? list.length + ' piece' + (list.length > 1 ? 's' : '') + ' saved on this device. Sign in to sync across devices.' : 'Tap the heart on any artwork to keep it here.');
     app.innerHTML = '<div class="wrap"><div class="page-head"><p class="eyebrow">Saved for later</p><h1>Wishlist.</h1>' +
       '<p class="lede">' + subText + '</p></div>' +
-      (list.length ? productGrid(list) : '<div class="empty-state"><h2>No favourites yet.</h2><p>Save the pieces you love, then come back when the wall is ready.</p><a class="btn" href="#/collections/all">Browse Shop All</a></div>') +
+      (list.length ? productGrid(list, '', 4) : '<div class="empty-state"><h2>No favourites yet.</h2><p>Save the pieces you love, then come back when the wall is ready.</p><a class="btn" href="#/collections/all">Browse Shop All</a></div>') +
       '</div>';
     initReveal(app);
     setMeta('Wishlist', 'Your saved Ahuja Atelier Art pieces.');
@@ -5025,7 +5140,7 @@
     app.innerHTML = '<div class="wrap"><div class="page-head"><p class="eyebrow">Search</p><h1>' + (term ? 'Results for “' + esc(q) + '”' : 'Search the catalogue') + '</h1>' +
       '<p class="lede">' + (term ? list.length + ' piece' + (list.length === 1 ? '' : 's') + ' found.' : 'Try a subject, a room or a collection.') + '</p></div>' +
       '<form class="news-form" style="max-width:520px;margin-bottom:30px" id="pageSearchForm"><input type="search" name="q" value="' + esc(q) + '" placeholder="Search artwork"><button type="submit">Search ' + I.arrow + '</button></form>' +
-      (list.length ? productGrid(list) : (term ? '<div class="empty-state"><h2>No match — yet.</h2><p>Try “landscape”, “pichwai”, “bedroom” or “gallery walls”. Or send us a note and we will find it for you.</p><a class="btn" href="#/collections/all">Browse Shop All</a></div>' : '<div class="empty-state"><h2>What are you looking for?</h2><p>Try a subject, a room or a collection.</p><div class="search-hints" style="justify-content:center"><a href="#/search/landscape">Landscape</a><a href="#/search/pichwai">Pichwai</a><a href="#/search/vastu">Vastu</a><a href="#/search/bedroom">Bedroom</a><a href="#/search/gallery%20walls">Gallery walls</a></div></div>')) +
+      (list.length ? productGrid(list, '', 4) : (term ? '<div class="empty-state"><h2>No match — yet.</h2><p>Try “landscape”, “pichwai”, “bedroom” or “gallery walls”. Or send us a note and we will find it for you.</p><a class="btn" href="#/collections/all">Browse Shop All</a></div>' : '<div class="empty-state"><h2>What are you looking for?</h2><p>Try a subject, a room or a collection.</p><div class="search-hints" style="justify-content:center"><a href="#/search/landscape">Landscape</a><a href="#/search/pichwai">Pichwai</a><a href="#/search/vastu">Vastu</a><a href="#/search/bedroom">Bedroom</a><a href="#/search/gallery%20walls">Gallery walls</a></div></div>')) +
       '<div style="height:60px"></div></div>';
     var f = document.getElementById('pageSearchForm');
     f.onsubmit = function (e) { e.preventDefault(); var v = f.q.value.trim(); if (v) location.hash = '#/search/' + encodeURIComponent(v); };
