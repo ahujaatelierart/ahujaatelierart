@@ -1,3 +1,15 @@
 [build]
   publish = "."
   command = "node scripts/write-supabase-config.js"
+
+[[redirects]]
+  from = "https://ahujaatelierart.netlify.app/*"
+  to = "https://ahujaatelierart.com/:splat"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "http://ahujaatelierart.netlify.app/*"
+  to = "https://ahujaatelierart.com/:splat"
+  status = 301
+  force = true
