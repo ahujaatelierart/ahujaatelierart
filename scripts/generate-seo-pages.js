@@ -30,9 +30,20 @@ function absUrl(p) {
 
 function fromPrice(p) {
   if (p && p.fromPrice) return p.fromPrice;
+  if (p && p.isGallerySet) return 3870;
   const sizes = S.sizes || [];
   if (!sizes.length) return 1490;
-  return sizes.reduce((min, s) => (s.price < min ? s.price : min), sizes[0].price);
+  let min = Infinity;
+  for (const s of sizes) {
+    if (s && s.t) {
+      for (const v of Object.values(s.t)) {
+        if (typeof v === 'number' && v < min) min = v;
+      }
+    } else if (s && typeof s.p === 'number' && s.p < min) {
+      min = s.p;
+    }
+  }
+  return Number.isFinite(min) ? min : 1490;
 }
 
 function buildHtml({ relPath, title, desc, image, schema, bodyHtml }) {
@@ -41,8 +52,10 @@ function buildHtml({ relPath, title, desc, image, schema, bodyHtml }) {
   const imgUrl = absUrl(image);
 
   let html = template;
-  // Add <base href="/"> so relative assets resolve from site root
-  html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<base href="/">');
+  // Ensure <base href="/"> is present so relative assets resolve from site root
+  if (!html.includes('<base ')) {
+    html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<base href="/">');
+  }
   html = html.replace(/<title>[\s\S]*?<\/title>/, `<title>${escHtml(fullTitle)}</title>`);
   html = html.replace(/<meta name="description" content="[^"]*">/, `<meta name="description" content="${escHtml(desc)}">`);
   html = html.replace(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${escHtml(fullTitle)}">`);

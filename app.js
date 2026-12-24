@@ -1037,7 +1037,7 @@
           if (curSrc) {
             setTimeout(function () {
               if (!img.isConnected) return;
-              img.src = curSrc;
+              img.src = curSrc + (curSrc.indexOf('?') > -1 ? '&' : '?') + '_r=1';
             }, 350);
             return;
           }
