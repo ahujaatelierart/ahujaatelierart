@@ -2286,7 +2286,29 @@
     }
 
     paint();
-    setMeta(p.title, p.title + ' — ' + p.cat + ' canvas artwork by Ahuja Atelier Art. From ' + money(fromPrice(p)) + '.');
+    var prodImg = (p.images && (p.images.wrap || p.images.black)) || p.img;
+    var prodDesc = p.title + ' — ' + p.cat + ' canvas artwork by Ahuja Atelier Art. From ' + money(fromPrice(p)) + '.';
+    var baseSite = (S.site || 'https://ahujaatelierart.com').replace(/\/$/, '');
+    var absImg = /^https?:\/\//i.test(prodImg) ? prodImg : baseSite + '/' + String(prodImg || '').replace(/^\//, '');
+    setMeta(p.title, prodDesc, {
+      image: absImg,
+      schema: {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: p.title,
+        image: absImg,
+        description: prodDesc,
+        category: p.cat,
+        brand: { '@type': 'Brand', name: S.brand || 'Ahuja Atelier Art' },
+        offers: {
+          '@type': 'Offer',
+          priceCurrency: 'INR',
+          price: String(fromPrice(p)),
+          availability: 'https://schema.org/InStock',
+          url: baseSite + '/#/products/' + p.handle
+        }
+      }
+    });
   }
 
 
@@ -3981,7 +4003,19 @@
         }).join('') + '</div></div>';
       }).join('') + '</div></div></div>';
     bindFaqClicks(app);
-    setMeta("FAQ's", 'Answers about orders, frames, shipping, returns and caring for your canvas.');
+    setMeta("FAQ's", 'Answers about orders, frames, shipping, returns and caring for your canvas.', {
+      schema: {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: (S.faqs || []).slice(0, 20).map(function (f) {
+          return {
+            '@type': 'Question',
+            name: f.q,
+            acceptedAnswer: { '@type': 'Answer', text: f.a }
+          };
+        })
+      }
+    });
   }
 
   function pageBlog() {
@@ -5041,12 +5075,39 @@
   }
 
   /* ---------------------------------------------------------------- meta + routing */
-  function setMeta(title, desc) {
-    document.title = title + ' — Ahuja Atelier Art';
-    var m = document.querySelector('meta[name="description"]');
-    if (m && desc) m.setAttribute('content', desc);
-    var og = document.querySelector('meta[property="og:title"]');
-    if (og) og.setAttribute('content', title + ' — Ahuja Atelier Art');
+  function setMeta(title, desc, opts) {
+    opts = opts || {};
+    var fullTitle = title + ' — Ahuja Atelier Art';
+    var baseSite = (S.site || 'https://ahujaatelierart.com').replace(/\/$/, '');
+    var defaultImg = baseSite + '/assets/art/collections/abstract-art/blush-and-teal-blocks/artwork.webp';
+    var img = opts.image || defaultImg;
+    if (!/^https?:\/\//i.test(img)) img = baseSite + '/' + String(img).replace(/^\//, '');
+    document.title = fullTitle;
+    var setAttr = function (sel, attr, val) {
+      if (!val) return;
+      var el = document.querySelector(sel);
+      if (el) el.setAttribute(attr, val);
+    };
+    setAttr('meta[name="description"]', 'content', desc);
+    setAttr('meta[property="og:title"]', 'content', fullTitle);
+    setAttr('meta[property="og:description"]', 'content', desc);
+    setAttr('meta[property="og:image"]', 'content', img);
+    setAttr('meta[property="og:url"]', 'content', baseSite + '/' + (location.hash && location.hash !== '#/' ? location.hash : ''));
+    setAttr('meta[name="twitter:title"]', 'content', fullTitle);
+    setAttr('meta[name="twitter:description"]', 'content', desc);
+    setAttr('meta[name="twitter:image"]', 'content', img);
+    var ld = document.getElementById('ld-dynamic');
+    if (opts.schema) {
+      if (!ld) {
+        ld = document.createElement('script');
+        ld.id = 'ld-dynamic';
+        ld.type = 'application/ld+json';
+        document.head.appendChild(ld);
+      }
+      ld.textContent = JSON.stringify(opts.schema);
+    } else if (ld) {
+      ld.remove();
+    }
   }
 
   function toggleWish(id) {
