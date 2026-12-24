@@ -616,7 +616,10 @@
   function syncSideNav() {
     var sn = document.getElementById('sidenav');
     if (!sn) return;
-    var cur = (location.hash || '#/').split('?')[0];
+    var pathCur = (location.pathname && location.pathname !== '/' && location.pathname !== '/index.html')
+      ? '#' + location.pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '')
+      : '#/';
+    var cur = (location.hash || pathCur).split('?')[0];
     $$('.side-link, .side-sub-link, .side-util', sn).forEach(function (a) {
       var on = a.getAttribute('href') === cur;
       a.classList.toggle('is-on', on);
@@ -5177,14 +5180,32 @@
     if (!isTestimonials) mountGoogleReviews('globalReviewsMount');
   }
 
+  function isCleanStaticPath(rawPath) {
+    var p = (rawPath || '/').split('?')[0].replace(/^\/+|\/+$/g, '');
+    if (!p) return true;
+    var segs = p.split('/');
+    var root = segs[0];
+    if (root === 'collections' || root === 'products' || root === 'pages' || root === 'policies') return true;
+    if (root === 'blogs' && segs[1] === 'news') return true;
+    return false;
+  }
+
+  function toCleanUrl(rawPath) {
+    var p = (rawPath || '/').split('?')[0].replace(/^\/+|\/+$/g, '');
+    return p ? '/' + p + '/' : '/';
+  }
+
   function renderRoute() {
     clean();
-    lastHash = location.hash;
     var pathRoute = (!location.hash && location.pathname && location.pathname !== '/' && location.pathname !== '/index.html')
       ? location.pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '') || '/'
       : '/';
     var raw = location.hash ? (location.hash.replace(/^#/, '') || '/') : pathRoute;
     raw = raw.split('?')[0];
+    if (location.hash && isCleanStaticPath(raw) && window.history && history.replaceState) {
+      history.replaceState(null, '', toCleanUrl(raw));
+    }
+    lastHash = location.pathname + location.hash;
     var parts = raw.split('/').filter(Boolean).map(function (s) { try { return decodeURIComponent(s); } catch (e) { return s; } });
     var a = parts[0], b = parts[1], c = parts[2];
     var root = document.documentElement;
@@ -5265,7 +5286,7 @@
   var transitionOverlay = document.getElementById('pageTransition');
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var transitioning = false;
-  var lastHash = location.hash;
+  var lastHash = location.pathname + location.hash;
   var openTimer = null;
   var closeTimer = null;
 
@@ -5290,7 +5311,7 @@
           transitionOverlay.classList.remove('is-on', 'is-out');
           document.body.classList.remove('is-transitioning');
           transitioning = false;
-          if (lastHash !== location.hash) nextPage();
+          if (lastHash !== location.pathname + location.hash) nextPage();
         }, 440);
       }, 60);
     }, 400);
@@ -5304,6 +5325,22 @@
       app.focus({ preventScroll: true });
     });
   }
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var link = e.target.closest('a[href^="#/"]');
+    if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
+    var raw = link.getAttribute('href').replace(/^#/, '') || '/';
+    if (!isCleanStaticPath(raw) || !window.history || !history.pushState) return;
+    e.preventDefault();
+    var targetUrl = toCleanUrl(raw);
+    if (targetUrl !== location.pathname) {
+      history.pushState(null, '', targetUrl);
+      nextPage();
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  });
+  window.addEventListener('popstate', nextPage);
   window.addEventListener('hashchange', nextPage);
 
   function authRouteSignature(st) {
